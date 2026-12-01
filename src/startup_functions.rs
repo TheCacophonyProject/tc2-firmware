@@ -356,7 +356,17 @@ pub fn maybe_offload_files_and_events_on_startup(
     //     panic!("Foo");
     // }
 
+    // True if we're no more than 15 minutes past the end of the previous recording window.
+    // The window containing (now - 15mins) has already ended only if it ended within the last
+    // 15 minutes. This also works for continuous recorders, where windows are back to back.
+    let previous_window_ended_recently = config
+        .next_or_current_recording_window(&(time.date_time() - Duration::minutes(15)))
+        .is_ok_and(|(_, window_end)| window_end <= time.date_time());
+
+    // NOTE: Don't rely on the shutdown status recording alone to detect the end of the window,
+    //  since it can be missed (e.g. a motion recording running past the end of the window).
     let end_of_thermal_window = (fs.file_types_found.has_type(FileType::CptvShutdown)
+        || (previous_window_ended_recently && fs.has_cptv_files())
         || (config.use_high_power_mode()
             && config.is_audio_device()
             && !config.is_audio_only_device()
@@ -438,29 +448,21 @@ pub fn maybe_offload_files_and_events_on_startup(
             offload_wake_reason = WakeReason::ThermalHighPower;
         }
 
-        if !rpi_is_awake {
+        if !rpi_is_awake && recording_mode.record_audio() {
             // If we're going to wake the pi to offload, we're going to lose the reason we woke up,
-            // so set the mode flags and new near future alarms to retain it after we are reset.
-            if RecordingMode::None != recording_mode {
-                if let Err(e) = i2c.clear_and_disable_alarm(time) {
-                    error!("Failed to disable alarm: {}", e);
-                }
-                if recording_mode.record_thermal() {
-                    let _ = i2c.enter_thermal_mode();
-                    let _ = i2c.set_wakeup_alarm(
-                        &(time.date_time() + Duration::seconds(90)),
-                        AlarmMode::Thermal,
-                        time,
-                    );
-                } else if recording_mode.record_audio() {
-                    let _ = i2c.enter_audio_mode();
-                    let _ = i2c.set_wakeup_alarm(
-                        &(time.date_time() + Duration::seconds(90)),
-                        AlarmMode::Audio,
-                        time,
-                    );
-                }
+            // so set the mode flags and a near future alarm to retain it after we are reset.
+            // NOTE: This isn't needed for thermal mode: thermal alarms only trigger at the start
+            //  of the thermal window, and after a reset inside the window we go back into thermal
+            //  mode anyway. Setting an alarm here would just cause an extra restart.
+            if let Err(e) = i2c.clear_and_disable_alarm(time) {
+                error!("Failed to disable alarm: {}", e);
             }
+            let _ = i2c.enter_audio_mode();
+            let _ = i2c.set_wakeup_alarm(
+                &(time.date_time() + Duration::seconds(90)),
+                AlarmMode::Audio,
+                time,
+            );
         }
 
         info!("Should wake pi because {:?}", offload_wake_reason);
@@ -480,8 +482,11 @@ pub fn maybe_offload_files_and_events_on_startup(
                 error!("File offload failed, restarting");
                 return true;
             }
-        } else if prioritise_frame_preview {
+        } else if prioritise_frame_preview && !end_of_thermal_window {
             // Just offload the bare minimum of files to free up space, and all events if needed.
+            // NOTE: At the end of the thermal window we always offload everything, even if the
+            //  rPi asked us to prioritise frame preview, so the window's files aren't left
+            //  on the flash until much later.
             if events.is_nearly_full() {
                 maybe_offload_events(pi_spi, resets, dma, events, fs, time, watchdog);
             }

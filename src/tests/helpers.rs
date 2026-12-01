@@ -72,6 +72,8 @@ pub fn simulate_camera_with_config(
                 device_config: None,
                 firmware_device_config: None,
                 thermal_trigger_offsets_mins: None,
+                loop_first_n_cptv_frames_during_thermal_triggers: None,
+                frames_into_current_cptv_clip: 0,
                 current_test_window: (Utc::now(), Utc::now()),
                 current_thermal_window: Some((Utc::now(), Utc::now())),
                 cptv_files: None,
@@ -80,6 +82,8 @@ pub fn simulate_camera_with_config(
                 next_rpi_response: [0; RPI_RETURN_PAYLOAD_LENGTH],
                 restart_num: 0,
                 offloads_fail_on_restart_iteration: None,
+                offloads_fail_after_n_files: None,
+                offloads_failed_after_n_files_on_restart_iteration: None,
                 audio_recording_fails_on_restart_iteration: None,
             }
         }
