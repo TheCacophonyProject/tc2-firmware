@@ -185,7 +185,7 @@ pub const CAMERA_SEND_LOGGER_EVENT: u8 = 0x8;
 pub const CAMERA_STARTUP_HANDSHAKE: u8 = 0x9;
 pub const CAMERA_RAW_RECORDING_TRANSFER: u8 = 0xA;
 
-pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = 42;
+pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = 43;
 
 /// Decodes every frame of an offloaded CPTV file and checks the pixel range matches the min and
 /// max values in its header.
