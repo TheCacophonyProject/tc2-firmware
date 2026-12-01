@@ -410,6 +410,23 @@ pub fn maybe_offload_files_and_events_on_startup(
         should_offload = true;
         offload_wake_reason = WakeReason::OffloadOnUserDemand;
     }
+    // If the rPi is already on, and we're not in (or about to start) a thermal recording window,
+    // take the opportunity to offload any files, since it doesn't cost an extra rPi wake.
+    // Don't do this if the rPi wants to prioritise frame preview, or if we woke to make a
+    // recording.
+    let thermal_window_starts_soon = current_window.0 > time.date_time()
+        && current_window.0 - time.date_time() <= Duration::minutes(5);
+    if !should_offload
+        && has_files_to_offload
+        && rpi_is_awake
+        && !prioritise_frame_preview
+        && recording_mode == RecordingMode::None
+        && is_outside_thermal_recording_window
+        && !thermal_window_starts_soon
+    {
+        should_offload = true;
+        offload_wake_reason = WakeReason::OpportunisticOffload;
+    }
     let should_offload = if !should_offload && has_files_to_offload {
         offload_wake_reason = if config.is_audio_only_device()
             || (config.use_high_power_mode() && config.is_audio_device())
