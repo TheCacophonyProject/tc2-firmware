@@ -1025,10 +1025,11 @@ fn do_periodic_bookkeeping(
         }
     }
     if every_ten_seconds {
-        if need_to_make_shutdown_status_recording {
-        } else if user_requested_recording.is_some() {
-            // Do nothing, there's a test recording in progress
-        } else if let Some(scheduled_alarm) = i2c.get_scheduled_alarm(time)
+        // Restart if an alarm has triggered, unless we've just started needing to make the
+        // shutdown status recording, or there's a test recording in progress.
+        if !need_to_make_shutdown_status_recording
+            && user_requested_recording.is_none()
+            && let Some(scheduled_alarm) = i2c.get_scheduled_alarm(time)
             && scheduled_alarm.has_triggered()
         {
             if scheduled_alarm.is_audio_alarm() {
