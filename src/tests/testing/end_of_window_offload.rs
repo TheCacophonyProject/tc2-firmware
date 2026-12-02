@@ -30,9 +30,12 @@ fn recordings_offloaded_at_end_of_window_without_shutdown_status_recording() {
     let thermal_window = next_or_current_thermal_window(&config);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let window_length_mins = (thermal_window.1 - thermal_window.0).num_minutes() as u32;
-    // Motion in every minute from 3 minutes before the end of the window until 6 minutes after.
+    // Continuous motion from 3 minutes before the end of the window until 4 minutes after it.
+    // A recording starts ~3 minutes before the window end, and the cat is still in frame when
+    // the motion stops, so the recording continues until its 10-minute max length, well past
+    // the 2-minute grace period for making the shutdown status recording.
     let thermal_trigger_offsets =
-        Some((window_length_mins - 3..=window_length_mins + 6).collect::<Vec<u32>>());
+        Some((window_length_mins - 3..=window_length_mins + 3).collect::<Vec<u32>>());
     TEST_SIM_STATE.with(|s| {
         // Continuous motion, rather than one short clip per trigger minute: the cat stays in
         // frame for the first ~30 frames of the clip.
