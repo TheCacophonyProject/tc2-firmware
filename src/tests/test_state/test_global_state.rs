@@ -79,6 +79,11 @@ pub struct SimState {
     pub(crate) device_config: Option<DeviceConfig>,
     pub(crate) firmware_device_config: Option<FirmwareDeviceConfig>,
     pub(crate) thermal_trigger_offsets_mins: Option<Vec<u32>>,
+    // Keep looping the first n frames of the CPTV clip(s) for the whole of each trigger minute,
+    // so that consecutive trigger minutes give continuous motion (choose n so that the subject
+    // doesn't leave the frame).
+    pub(crate) loop_first_n_cptv_frames_during_thermal_triggers: Option<u32>,
+    pub(crate) frames_into_current_cptv_clip: u32,
     pub(crate) cptv_files: Option<Vec<String>>,
     pub(crate) current_cptv_file: Option<String>,
     pub(crate) cptv_decoder: Option<codec::decode::CptvDecoder<std::fs::File>>,
@@ -87,6 +92,10 @@ pub struct SimState {
     pub(crate) next_rpi_response: [u8; RPI_RETURN_PAYLOAD_LENGTH],
     pub(crate) restart_num: u32,
     pub(crate) offloads_fail_on_restart_iteration: Option<u32>,
+    // Once this many files have been offloaded in total, the rPi stops responding for the rest
+    // of that restart iteration (only once), so an offload fails part way through.
+    pub(crate) offloads_fail_after_n_files: Option<usize>,
+    pub(crate) offloads_failed_after_n_files_on_restart_iteration: Option<u32>,
     pub(crate) audio_recording_fails_on_restart_iteration: Option<u32>,
     pub(crate) dma_read_address: u32,
 }
@@ -214,6 +223,8 @@ thread_local! {
         device_config: None,
         firmware_device_config: None,
         thermal_trigger_offsets_mins: None,
+        loop_first_n_cptv_frames_during_thermal_triggers: None,
+        frames_into_current_cptv_clip: 0,
         current_test_window: (Utc::now(), Utc::now()),
         current_thermal_window: Some((Utc::now(), Utc::now())),
         cptv_files: None,
@@ -222,6 +233,8 @@ thread_local! {
         next_rpi_response: [0; RPI_RETURN_PAYLOAD_LENGTH],
         restart_num: 0,
         offloads_fail_on_restart_iteration: None,
+        offloads_fail_after_n_files: None,
+        offloads_failed_after_n_files_on_restart_iteration: None,
         audio_recording_fails_on_restart_iteration: None,
         dma_read_address: 0,
     });

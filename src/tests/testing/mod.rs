@@ -2,6 +2,7 @@
 mod audio_cant_keep_up;
 mod bad_flash_blocks;
 mod cptv_pixel_range;
+mod end_of_window_offload;
 mod flash_ecc_errors;
 mod high_power__always_on__audio_and_thermal;
 mod high_power__always_on__audio_disabled;

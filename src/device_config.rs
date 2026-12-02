@@ -156,7 +156,9 @@ impl DeviceConfigInner {
         //         ends_in_hours, ends_in_mins, window_hours, window_mins
         //     );
         // }
-        *date_time_utc >= start_time && *date_time_utc <= end_time
+        // NOTE: The window is half-open [start, end): the end instant belongs to the next window.
+        //  This matters for continuous recorders, where one window ends as the next starts.
+        *date_time_utc >= start_time && *date_time_utc < end_time
     }
 
     #[allow(clippy::too_many_lines)]
@@ -301,7 +303,7 @@ impl DeviceConfigInner {
                 start_time -= Duration::days(1);
                 end_time -= Duration::days(1);
             }
-            if *now_utc > end_time {
+            if *now_utc >= end_time {
                 if is_absolute_start {
                     start_time += Duration::days(1);
                 }

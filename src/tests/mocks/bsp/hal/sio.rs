@@ -148,6 +148,7 @@ pub fn advance_one_frame() {
             };
             s.cptv_decoder
                 .replace(CptvDecoder::<File>::from_path(&Path::new(&next_file_path)).unwrap());
+            s.frames_into_current_cptv_clip = 0;
             s.current_cptv_file = Some(next_file_path);
         }
         if s.last_frame.is_none() {
@@ -175,7 +176,16 @@ pub fn advance_one_frame() {
                 let mut triggers = s.thermal_trigger_offsets_mins.clone();
                 if let Some(triggers) = &mut triggers {
                     let has_trigger = triggers.contains(&(minutes_into_thermal_window as u32));
-                    if has_trigger {
+                    let loop_clip_now = s
+                        .loop_first_n_cptv_frames_during_thermal_triggers
+                        .is_some_and(|n| s.frames_into_current_cptv_clip >= n);
+                    if has_trigger && loop_clip_now {
+                        // Start the clip again straight away, keeping the trigger,
+                        // so motion continues for the rest of this minute.
+                        s.cptv_decoder = None;
+                        s.last_frame = None;
+                    } else if has_trigger {
+                        s.frames_into_current_cptv_clip += 1;
                         if let Ok(frame) = s.cptv_decoder.as_mut().unwrap().next_frame() {
                             // info!(
                             //     "Trigger frame {}, minutes_info_window {}, now {}",
@@ -184,6 +194,10 @@ pub fn advance_one_frame() {
                             //     FormattedNZTime(current_time)
                             // );
                             s.last_frame = Some(frame.clone());
+                        } else if s.loop_first_n_cptv_frames_during_thermal_triggers.is_some() {
+                            // Clip ended, start it again straight away, keeping the trigger.
+                            s.cptv_decoder = None;
+                            s.last_frame = None;
                         } else {
                             // Clip ended, load up a new decoder with the next file,
                             // and pause on the last frame of this file so that motion detection stalls out.
