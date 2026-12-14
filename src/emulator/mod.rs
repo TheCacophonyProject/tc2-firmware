@@ -115,12 +115,15 @@ pub fn run() -> ! {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let options = Options::parse();
     let control = lepton::SharedControl::default();
-    let lepton =
-        Lepton::new(options.cptv.as_deref(), options.scenes.as_deref(), control.clone())
-            .unwrap_or_else(|e| {
-                error!("{e}");
-                process::exit(1)
-            });
+    let lepton = Lepton::new(
+        options.cptv.as_deref(),
+        options.scenes.as_deref(),
+        control.clone(),
+    )
+    .unwrap_or_else(|e| {
+        error!("{e}");
+        process::exit(1)
+    });
     if let Some(address) = &options.control {
         control::serve(address, control).unwrap_or_else(|e| {
             error!("Control port on {address}: {e}");

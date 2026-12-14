@@ -266,7 +266,10 @@ mod tests {
         let control = SharedControl::default();
         let mut lepton = Lepton {
             held: frame_of(held),
-            scenes: BTreeMap::from([("scene".to_string(), scene.iter().map(|v| frame_of(*v)).collect())]),
+            scenes: BTreeMap::from([(
+                "scene".to_string(),
+                scene.iter().map(|v| frame_of(*v)).collect(),
+            )]),
             shown: frame_of(held),
             mode: Mode::Hold,
             control: control.clone(),

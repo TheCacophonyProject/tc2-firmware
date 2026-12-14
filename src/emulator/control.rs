@@ -26,7 +26,9 @@ pub fn serve(address: &str, control: SharedControl) -> std::io::Result<()> {
             let Ok(stream) = stream else { continue };
             let control = control.clone();
             thread::spawn(move || {
-                let Ok(mut writer) = stream.try_clone() else { return };
+                let Ok(mut writer) = stream.try_clone() else {
+                    return;
+                };
                 for line in BufReader::new(stream).lines() {
                     let Ok(line) = line else { return };
                     let reply = reply_to(&line, &control);
@@ -91,7 +93,10 @@ mod tests {
         assert_eq!(ask(&mut stream, "scenes"), "cat dog");
         assert_eq!(ask(&mut stream, "status"), "hold");
         assert_eq!(ask(&mut stream, "play cat"), "ok");
-        assert_eq!(control.lock().unwrap().request, Some(Request::Play("cat".into())));
+        assert_eq!(
+            control.lock().unwrap().request,
+            Some(Request::Play("cat".into()))
+        );
         assert!(ask(&mut stream, "play bird").starts_with("error"));
         assert_eq!(ask(&mut stream, "hold"), "ok");
         assert_eq!(control.lock().unwrap().request, Some(Request::Hold));
