@@ -107,7 +107,7 @@ pub enum Core0Task {
     UnsafeToFfc = 0xca,
     LeptonReadyToSleep = 0xbf,
 }
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, PartialOrd)]
 #[cfg_attr(feature = "no-std", derive(defmt::Format))]
 #[cfg_attr(feature = "std", derive(Debug))]
 enum StatusRecordingState {
@@ -713,11 +713,18 @@ pub fn thermal_motion_task(
                 && this_frame_motion_detection.got_new_trigger()
                 && cptv_stream.is_none();
 
+            // Status recordings are made inside the window, except that if a motion recording
+            // ran past the end of the window, the shutdown status recording can still be made
+            // up to 2 minutes after the window end.
+            let (_, window_end) = current_recording_window;
+            let can_make_status_recording = is_inside_recording_window
+                || (bk.status_recording == StatusRecordingState::NeedsShutdown
+                    && time.date_time() <= window_end + Duration::minutes(2));
             if bk.status_recording.is_pending()
                 && !should_start_new_recording
                 && cptv_stream.is_none()
                 && !fs.is_nearly_full_for_thermal_recordings()
-                && is_inside_recording_window
+                && can_make_status_recording
             {
                 bk.status_recording.next_state();
                 should_start_new_recording = true;
@@ -1220,20 +1227,26 @@ fn do_periodic_bookkeeping(
     {
         time.resync_with_rtc(i2c, events, fs, every_minute);
     }
-    if every_ten_seconds {
+    let mut need_to_make_shutdown_status_recording = false;
+    if every_ten_seconds || every_minute {
         let (_, window_end) = bk.current_recording_window;
         let duration_until_window_end = window_end - time.date_time();
         // If within 2 minutes of the window end, make status before doing audio recording:
         // this ensures we always make the status recording.
-        let need_to_make_shutdown_status_recording = config.use_low_power_mode()
+        need_to_make_shutdown_status_recording = config.use_low_power_mode()
             && bk.status_recording == StatusRecordingState::MadeStartup
             && duration_until_window_end <= Duration::minutes(2);
         if need_to_make_shutdown_status_recording {
             warn!("Make shutdown status recording");
             bk.status_recording.next_state();
-        } else if user_requested_recording.is_some() {
-            // Do nothing, there's a test recording in progress
-        } else if let Some(scheduled_alarm) = i2c.get_scheduled_alarm(time)
+        }
+    }
+    if every_ten_seconds {
+        // Restart if an alarm has triggered, unless we've just started needing to make the
+        // shutdown status recording, or there's a test recording in progress.
+        if !need_to_make_shutdown_status_recording
+            && user_requested_recording.is_none()
+            && let Some(scheduled_alarm) = i2c.get_scheduled_alarm(time)
             && scheduled_alarm.has_triggered()
         {
             if scheduled_alarm.is_audio_alarm() {
@@ -1352,13 +1365,21 @@ fn do_periodic_bookkeeping(
                     needs_restart: true,
                 };
             }
-        } else if is_outside_recording_window
-            && bk.status_recording == StatusRecordingState::NeedsShutdown
-        {
-            info!("Should make shutdown recording");
-            bk.status_recording.next_state();
+        } else if need_to_make_shutdown_status_recording {
+            // We only just moved to NeedsShutdown on this tick: don't restart yet, the main
+            // loop will start the shutdown recording on the next good frame.
+            info!("Waiting to make shutdown recording");
         } else if is_outside_recording_window {
-            if camera_state.is_ok_and(CameraState::pi_is_powered_off) {
+            // Restart once the rPi is off, so that we'll ask to be put to sleep.
+            // NOTE: If this session got as far as the shutdown status recording (or should
+            //  have), the window has just ended: restart even if the rPi is still on, so the
+            //  files get offloaded now while it's awake, rather than waking it again later.
+            //  After the restart the next window is current, so the status is NeedsStartup and
+            //  this only happens once per window.
+            if camera_state.is_ok_and(CameraState::pi_is_powered_off)
+                || (bk.status_recording > StatusRecordingState::MadeStartup
+                    && bk.status_recording <= StatusRecordingState::AllDone)
+            {
                 // Restart so that we'll ask for us to be put to sleep.
                 shutdown_lepton_thread(sio);
                 return BookkeepingResponse {

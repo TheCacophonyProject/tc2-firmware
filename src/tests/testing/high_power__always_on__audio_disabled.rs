@@ -31,8 +31,10 @@ fn high_power_mode_always_on_audio_disabled() {
             num_thermal_recordings_stored_in_flash(&state.flash_backing_storage)
         );
         assert_ne!(0, state.events_offloaded.len());
+        // NOTE: One per 24hr window. Recording windows are half-open, so restarting exactly at
+        //  the window end starts the next window, rather than briefly resuming the old one.
         assert_eq!(
-            3,
+            2,
             offloaded_event_count(
                 &state.events_offloaded,
                 LoggerEventKind::StartedSendingFramesToRpi,

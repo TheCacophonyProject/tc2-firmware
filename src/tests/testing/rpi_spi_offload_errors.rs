@@ -67,7 +67,8 @@ fn file_offload_errors_always_on() {
     TEST_SIM_STATE.with(|s| {
         // Force offload responses from the rpi to fail on a given restart iteration,
         // and make sure they resume on the next.
-        s.borrow_mut().offloads_fail_on_restart_iteration = Some(4);
+        // NOTE: Iteration #3 is the restart at the end of the second 24hr window.
+        s.borrow_mut().offloads_fail_on_restart_iteration = Some(3);
     });
     simulate_camera_with_config(config, start_time, end_time, None, cptv_files);
     TEST_SIM_STATE.with(|state| {

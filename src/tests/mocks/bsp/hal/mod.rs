@@ -22,12 +22,25 @@ pub mod timer {
         fn enable_interrupt(&self) {}
         fn finished(&self) -> bool {
             TEST_SIM_STATE.with(|s| {
-                let s = s.borrow();
+                let mut s = s.borrow_mut();
                 if s.offloads_fail_on_restart_iteration
                     .is_some_and(|r| r == s.restart_num)
                 {
                     // The pi fails to respond during this restart iteration for test purposes.
                     return true;
+                }
+                if let Some(n) = s.offloads_fail_after_n_files
+                    && s.files_offloaded.len() >= n
+                {
+                    // The pi stops responding part way through an offload, but only during
+                    // the first restart iteration where we've reached n offloaded files.
+                    let restart_num = s.restart_num;
+                    let failed_on = *s
+                        .offloads_failed_after_n_files_on_restart_iteration
+                        .get_or_insert(restart_num);
+                    if failed_on == restart_num {
+                        return true;
+                    }
                 }
                 if s.camera_state.pi_is_powered_on() {
                     // Pi is ready to receive
