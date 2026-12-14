@@ -1,5 +1,6 @@
 extern crate std;
 use crate::byte_slice_cursor::Cursor;
+use crate::constants::FIRMWARE_VERSION;
 use crate::ext_spi_transfers::{
     PI_ALREADY_HAS_FILE, RPI_RETURN_PAYLOAD_LENGTH, RPI_TRANSFER_HEADER_LENGTH,
 };
@@ -28,7 +29,6 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 use std::vec::Vec;
 use std::{format, fs, println};
-use crate::constants::FIRMWARE_VERSION;
 
 pub struct SpiEnabledPeripheral {
     buffer: Vec<u8>,
