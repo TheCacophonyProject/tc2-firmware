@@ -896,7 +896,9 @@ impl Cptv2Header {
                     MaybeZeroTerminatedString::new_with_bytes("status: shutdown".as_bytes())
                 } else {
                     info!("Creating user requested test recording");
-                    MaybeZeroTerminatedString::new_with_bytes("test: true".as_bytes())
+                    // The same `status: ` form as the status recordings, which the API turns into
+                    // the recording's `status` metadata ("startup", "shutdown" or "test").
+                    MaybeZeroTerminatedString::new_with_bytes("status: test".as_bytes())
                 };
 
                 Some(status)
