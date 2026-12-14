@@ -126,20 +126,22 @@ impl Link {
     /// Waits until `deadline` for the next message from tc2-agent. Returns `None`
     /// on timeout.
     ///
-    /// A `RESTART` isn't returned: it's recorded for [`Link::take_restart`], and
-    /// ends the wait early with `None`.
+    /// A `RESTART` isn't returned. The reader thread has already recorded it for
+    /// [`Link::take_restart`], and the message only serves to end the wait early with
+    /// `None`. If the restart has already been taken, the message is left over from
+    /// before it, so it's skipped; otherwise the firmware would restart twice.
     fn receive(&mut self, deadline: Instant) -> Option<(u8, Vec<u8>)> {
         if let Some(message) = self.pending.take() {
             return Some(message);
         }
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        match self.messages.recv_timeout(timeout) {
-            Ok((RESTART, _)) => {
-                self.restart.store(true, Ordering::SeqCst);
-                None
+        loop {
+            let timeout = deadline.saturating_duration_since(Instant::now());
+            match self.messages.recv_timeout(timeout) {
+                Ok((RESTART, _)) if self.restart.load(Ordering::SeqCst) => return None,
+                Ok((RESTART, _)) => {}
+                Ok(message) => return Some(message),
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return None,
             }
-            Ok(message) => Some(message),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
         }
     }
 
@@ -152,10 +154,10 @@ impl Link {
         self.pending = None;
         while let Ok((kind, payload)) = self.messages.try_recv() {
             match kind {
-                RESTART => {
-                    self.restart.store(true, Ordering::SeqCst);
-                    return false;
-                }
+                // The reader thread has already recorded a RESTART. If it's been taken
+                // since, this one is stale and is dropped.
+                RESTART if self.restart.load(Ordering::SeqCst) => return false,
+                RESTART => {}
                 READ => {
                     debug!("Answering a stale read from tc2-agent with zeros");
                     if !self.send(DATA, &zeros(&payload)) {
@@ -569,6 +571,27 @@ mod tests {
         assert!(link.take_restart());
         assert!(!link.take_restart());
         agent.join().unwrap().expect_nothing();
+    }
+
+    #[test]
+    fn a_taken_restart_does_not_end_the_next_ping() {
+        let (mut link, mut agent) = connected();
+        agent.send(RESTART, &[]);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !link.restart.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "restart never arrived");
+            thread::sleep(Duration::from_millis(5));
+        }
+        // The firmware acts on the restart, leaving the message queued.
+        assert!(link.take_restart());
+        let agent = thread::spawn(move || {
+            agent.expect(PING);
+            agent.send(ACK, &[]);
+            agent
+        });
+        assert!(link.ping(Duration::from_secs(5)));
+        assert!(!link.take_restart());
+        agent.join().unwrap();
     }
 
     #[test]

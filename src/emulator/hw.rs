@@ -15,7 +15,13 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::string::String;
+use std::time::Duration;
 use std::vec::Vec;
+
+/// How long to wait on tc2-emu-hw before giving up on a transaction. It's far longer
+/// than any device model should take, and only stops a hung peer from blocking the
+/// firmware (and so its restart checks) forever.
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Hw {
     socket: PathBuf,
@@ -58,7 +64,6 @@ impl Hw {
         }
     }
 
-    #[allow(clippy::cast_possible_truncation)]
     fn try_tx(
         &mut self,
         address: u8,
@@ -66,13 +71,20 @@ impl Hw {
         read_len: usize,
     ) -> std::io::Result<Result<Vec<u8>, String>> {
         if self.stream.is_none() {
-            self.stream = Some(UnixStream::connect(&self.socket)?);
+            let stream = UnixStream::connect(&self.socket)?;
+            stream.set_read_timeout(Some(IO_TIMEOUT))?;
+            stream.set_write_timeout(Some(IO_TIMEOUT))?;
+            self.stream = Some(stream);
             info!("Connected to tc2-emu-hw at {}", self.socket.display());
         }
+        let too_long =
+            |_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "I2C length over u16");
+        let read_len = u16::try_from(read_len).map_err(too_long)?;
+        let write_len = u16::try_from(write.len()).map_err(too_long)?;
         let stream = self.stream.as_mut().unwrap();
         let mut request = std::vec![address, 0, 0, 0, 0];
-        LittleEndian::write_u16(&mut request[1..3], read_len as u16);
-        LittleEndian::write_u16(&mut request[3..5], write.len() as u16);
+        LittleEndian::write_u16(&mut request[1..3], read_len);
+        LittleEndian::write_u16(&mut request[3..5], write_len);
         request.extend_from_slice(write);
         stream.write_all(&request)?;
 
