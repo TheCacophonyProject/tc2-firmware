@@ -3,10 +3,11 @@ use crate::frame_processing::FrameBuffer;
 use crate::re_exports::log::info;
 use byteorder::{ByteOrder, LittleEndian};
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
-use codec::decode::CptvDecoder;
+use codec::decode::{CptvDecoder, CptvFrame};
 extern crate std;
 use crate::attiny_rtc_i2c::decode_bcd;
 use crate::formatted_time::FormattedNZTime;
+use crate::tests::mocks::world::with_world;
 use crate::tests::test_state::test_global_state::TEST_SIM_STATE;
 use log::{error, warn};
 use std::collections::VecDeque;
@@ -32,7 +33,7 @@ impl SioFifo {
     }
 
     pub fn next_frame(&mut self) {
-        advance_one_frame();
+        with_world(|world| world.advance_one_frame());
         // TODO, if the current timestamp is a recording time, advance cptv frame, otherwise use static frame.
 
         self.inner.push_back(0xae);
@@ -233,48 +234,62 @@ pub fn copy_last_frame(frame_buffer: &mut Option<&'static mut FrameBuffer>) {
             let mut s = s.borrow_mut();
             let mut frame_num = s.frame_num;
             if let Some(frame) = s.last_frame.as_ref() {
-                let header = frame_buffer.frame_data_as_u8_slice_mut();
-                // Telemetry revision
-                LittleEndian::write_u16(&mut header[0..2], 14);
-                // Frame number
-                LittleEndian::write_u32(&mut header[40..44], frame_num);
-
-                // Msec on:
-                let msec_on = frame_num * 115;
-                LittleEndian::write_u32(&mut header[2..6], msec_on);
-
-                let adjusted_time_since_last_ffc =
-                    msec_on.saturating_sub(frame.time_on.saturating_sub(frame.last_ffc_time));
-                // Time at last FFC:
-                LittleEndian::write_u32(&mut header[60..64], adjusted_time_since_last_ffc);
-
-                // Always just say FFC is done
-                // status_bits
-                LittleEndian::write_u32(&mut header[6..10], 3 << 4);
-                let fpa_temp_kelvin_x_100 = ((frame.frame_temp_c + 273.15) * 100.0) as u16;
-                LittleEndian::write_u16(&mut header[48..=49], fpa_temp_kelvin_x_100);
-
-                let fpa_temp_kelvin_x_100_at_last_ffc =
-                    ((frame.last_ffc_temp_c + 273.15) * 100.0) as u16;
-                LittleEndian::write_u16(&mut header[58..=59], fpa_temp_kelvin_x_100_at_last_ffc);
-
-                header[640..][0..(FRAME_WIDTH * FRAME_HEIGHT) * 2]
-                    .copy_from_slice(frame.image_data.as_slice());
-                if s.invalid_frame_every
-                    .is_some_and(|n| frame_num % n == n / 2)
-                {
-                    // A misaligned frame: the telemetry revision doesn't match the earlier frames,
-                    // and the pixels are garbage.
-                    LittleEndian::write_u16(&mut header[0..2], 13);
-                    for px in header[640..][0..(FRAME_WIDTH * FRAME_HEIGHT) * 2].chunks_exact_mut(2)
-                    {
-                        let value = LittleEndian::read_u16(px).saturating_add(1000);
-                        LittleEndian::write_u16(px, value);
-                    }
-                }
+                let misaligned = s
+                    .invalid_frame_every
+                    .is_some_and(|n| frame_num % n == n / 2);
+                write_lepton_frame(frame_buffer, frame, frame_num, misaligned);
                 frame_num += 1;
             }
             s.frame_num = frame_num;
         });
+    }
+}
+
+/// Fills `frame_buffer` with `frame` in the layout the Lepton sends: two rows of
+/// telemetry, then the pixels. `frame_num` sets the frame counter and uptime in the
+/// telemetry.
+///
+/// If `misaligned` is true, the frame is corrupted on purpose, to test how the
+/// firmware handles bad frames: its telemetry revision doesn't match earlier frames,
+/// and its pixels are garbage.
+pub fn write_lepton_frame(
+    frame_buffer: &mut FrameBuffer,
+    frame: &CptvFrame,
+    frame_num: u32,
+    misaligned: bool,
+) {
+    let header = frame_buffer.frame_data_as_u8_slice_mut();
+    // Telemetry revision
+    LittleEndian::write_u16(&mut header[0..2], 14);
+    // Frame number
+    LittleEndian::write_u32(&mut header[40..44], frame_num);
+
+    // Msec on:
+    let msec_on = frame_num * 115;
+    LittleEndian::write_u32(&mut header[2..6], msec_on);
+
+    let adjusted_time_since_last_ffc =
+        msec_on.saturating_sub(frame.time_on.saturating_sub(frame.last_ffc_time));
+    // Time at last FFC:
+    LittleEndian::write_u32(&mut header[60..64], adjusted_time_since_last_ffc);
+
+    // Always just say FFC is done
+    // status_bits
+    LittleEndian::write_u32(&mut header[6..10], 3 << 4);
+    let fpa_temp_kelvin_x_100 = ((frame.frame_temp_c + 273.15) * 100.0) as u16;
+    LittleEndian::write_u16(&mut header[48..=49], fpa_temp_kelvin_x_100);
+
+    let fpa_temp_kelvin_x_100_at_last_ffc = ((frame.last_ffc_temp_c + 273.15) * 100.0) as u16;
+    LittleEndian::write_u16(&mut header[58..=59], fpa_temp_kelvin_x_100_at_last_ffc);
+
+    header[640..][0..(FRAME_WIDTH * FRAME_HEIGHT) * 2].copy_from_slice(frame.image_data.as_slice());
+    if misaligned {
+        // A misaligned frame: the telemetry revision doesn't match the earlier frames,
+        // and the pixels are garbage.
+        LittleEndian::write_u16(&mut header[0..2], 13);
+        for px in header[640..][0..(FRAME_WIDTH * FRAME_HEIGHT) * 2].chunks_exact_mut(2) {
+            let value = LittleEndian::read_u16(px).saturating_add(1000);
+            LittleEndian::write_u16(px, value);
+        }
     }
 }

@@ -5,50 +5,35 @@ pub mod spi;
 
 use crate::re_exports::bsp::hal::clocks::ClocksManager;
 use crate::re_exports::bsp::pac::{RESETS, TIMER};
+use crate::tests::mocks::world::with_world;
 use fugit::{HertzU32, TimerInstantU64};
 
 pub type Instant = TimerInstantU64<1_000_000>;
 
 pub mod timer {
     pub use crate::re_exports::bsp::hal::Instant;
-    use crate::tests::test_state::test_global_state::TEST_SIM_STATE;
+    use crate::tests::mocks::world::with_world;
+    use core::cell::Cell;
     use fugit::MicrosDurationU32;
 
+    std::thread_local! {
+        /// The duration of the most recently scheduled alarm.
+        static ALARM_TIMEOUT_MICROS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// The firmware only uses the alarm as a timeout while pinging the Pi. So
+    /// `finished` does the ping itself (through the world), using the scheduled
+    /// duration as the timeout, and returns true if the Pi didn't answer in time.
     pub trait Alarm {
-        fn schedule(&self, _when: MicrosDurationU32) -> Result<(), ()> {
+        fn schedule(&self, when: MicrosDurationU32) -> Result<(), ()> {
+            ALARM_TIMEOUT_MICROS.with(|t| t.set(when.to_micros()));
             Ok(())
         }
 
         fn enable_interrupt(&self) {}
         fn finished(&self) -> bool {
-            TEST_SIM_STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                if s.offloads_fail_on_restart_iteration
-                    .is_some_and(|r| r == s.restart_num)
-                {
-                    // The pi fails to respond during this restart iteration for test purposes.
-                    return true;
-                }
-                if let Some(n) = s.offloads_fail_after_n_files
-                    && s.files_offloaded.len() >= n
-                {
-                    // The pi stops responding part way through an offload, but only during
-                    // the first restart iteration where we've reached n offloaded files.
-                    let restart_num = s.restart_num;
-                    let failed_on = *s
-                        .offloads_failed_after_n_files_on_restart_iteration
-                        .get_or_insert(restart_num);
-                    if failed_on == restart_num {
-                        return true;
-                    }
-                }
-                if s.camera_state.pi_is_powered_on() {
-                    // Pi is ready to receive
-                    !s.tc2_agent_state.is_ready()
-                } else {
-                    true
-                }
-            })
+            let timeout = ALARM_TIMEOUT_MICROS.with(Cell::get);
+            !with_world(|world| world.ping_rpi(timeout))
         }
         fn clear_interrupt(&self) {}
         fn cancel(&self) {}
@@ -70,15 +55,14 @@ impl Timer {
     }
 
     pub fn get_counter(&self) -> Instant {
-        // TODO: Need to make counter increase?
-        TimerInstantU64::from_ticks(self.counter)
+        TimerInstantU64::from_ticks(self.counter + with_world(|world| world.timer_micros()))
     }
 
-    pub fn delay_us(&mut self, _micros: u32) {
-        //info!("Delaying for {}µs", micros);
+    pub fn delay_us(&mut self, micros: u32) {
+        with_world(|world| world.delay_micros(u64::from(micros)));
     }
-    pub fn delay_ms(&self, _ms: u64) {
-        //info!("Delaying for {}ms", ms);
+    pub fn delay_ms(&self, ms: u64) {
+        with_world(|world| world.delay_micros(ms * 1000));
     }
 
     pub fn alarm_0(&mut self) -> Option<timer::Alarm0> {
@@ -678,7 +662,7 @@ pub mod dma {
         use crate::re_exports::bsp::hal::dma::{CH0, Channel};
         use crate::re_exports::bsp::hal::pio::{SM0, Tx};
         use crate::re_exports::bsp::pac::PIO0;
-        use crate::tests::mocks::fake_shared_spi::{read_from_rpi, write_to_rpi};
+        use crate::tests::mocks::world::with_world;
 
         pub trait TransferExt {
             type Channel;
@@ -775,7 +759,7 @@ pub mod dma {
                 use crate::tests::test_state::test_global_state::TEST_SIM_STATE;
                 let end = ReadAddress::end_address(&self.rx);
                 TEST_SIM_STATE.with(|s| s.borrow_mut().dma_read_address = end);
-                let _ = write_to_rpi(bytemuck::cast_slice(self.rx));
+                with_world(|world| world.write_to_rpi(bytemuck::cast_slice(self.rx)));
                 (self.ch, self.rx, self.tx)
             }
         }
@@ -794,7 +778,7 @@ pub mod dma {
             }
 
             fn wait(self) -> (Self::Channel, Self::RX, Self::TX) {
-                let _ = write_to_rpi(self.rx);
+                with_world(|world| world.write_to_rpi(self.rx.as_slice()));
                 (self.ch, self.rx, self.tx)
             }
         }
@@ -813,7 +797,7 @@ pub mod dma {
             }
 
             fn wait(self) -> (Self::Channel, Self::RX, Self::TX) {
-                let _ = read_from_rpi(self.tx);
+                with_world(|world| world.read_from_rpi(self.tx.as_mut_slice()));
                 (self.ch, self.rx, self.tx)
             }
         }
