@@ -28,6 +28,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 use std::vec::Vec;
 use std::{format, fs, println};
+use crate::constants::FIRMWARE_VERSION;
 
 pub struct SpiEnabledPeripheral {
     buffer: Vec<u8>,
@@ -185,7 +186,7 @@ pub const CAMERA_SEND_LOGGER_EVENT: u8 = 0x8;
 pub const CAMERA_STARTUP_HANDSHAKE: u8 = 0x9;
 pub const CAMERA_RAW_RECORDING_TRANSFER: u8 = 0xA;
 
-pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = 44;
+pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = FIRMWARE_VERSION;
 
 /// Decodes every frame of an offloaded CPTV file and checks the pixel range matches the min and
 /// max values in its header.
