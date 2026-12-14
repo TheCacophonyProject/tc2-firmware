@@ -122,8 +122,7 @@ pub fn simulate_camera_with_config(
     loop {
         let now = TEST_SIM_STATE.with(|state| {
             let mut state = state.borrow_mut();
-            // Reset ROSC_ITERATOR:
-            state.rosc_drive_iterator = 0;
+            state.reset_rp2040();
 
             if let Some(fw) = &state.firmware_device_config {
                 // In continuous mode, always update the window

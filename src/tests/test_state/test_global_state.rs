@@ -101,6 +101,12 @@ pub struct SimState {
 }
 
 impl SimState {
+    /// Resets the parts of the RP2040's simulated peripheral state that a restart of
+    /// the RP2040 would clear.
+    pub fn reset_rp2040(&mut self) {
+        self.rosc_drive_iterator = 0;
+    }
+
     pub fn update_camera_state(&mut self) {
         if self.camera_state == CameraState::PoweringOn
             && self.current_time

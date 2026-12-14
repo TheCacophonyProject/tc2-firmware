@@ -1,5 +1,6 @@
 extern crate std;
 use crate::byte_slice_cursor::Cursor;
+use crate::constants::FIRMWARE_VERSION;
 use crate::ext_spi_transfers::{
     PI_ALREADY_HAS_FILE, RPI_RETURN_PAYLOAD_LENGTH, RPI_TRANSFER_HEADER_LENGTH,
 };
@@ -185,7 +186,7 @@ pub const CAMERA_SEND_LOGGER_EVENT: u8 = 0x8;
 pub const CAMERA_STARTUP_HANDSHAKE: u8 = 0x9;
 pub const CAMERA_RAW_RECORDING_TRANSFER: u8 = 0xA;
 
-pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = 44;
+pub const EXPECTED_RP2040_FIRMWARE_VERSION: u32 = FIRMWARE_VERSION;
 
 /// Decodes every frame of an offloaded CPTV file and checks the pixel range matches the min and
 /// max values in its header.
@@ -1057,6 +1058,34 @@ pub fn write_to_rpi(bytes: &[u8]) -> Result<(), ()> {
     }
     Ok(())
 }
+/// Whether the simulated tc2-agent would answer a ping right now. It does once the
+/// Pi is powered on and tc2-agent is ready, except when a test has set it to fail.
+pub(crate) fn simulated_rpi_answers_ping() -> bool {
+    TEST_SIM_STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.offloads_fail_on_restart_iteration
+            .is_some_and(|r| r == s.restart_num)
+        {
+            // The pi fails to respond during this restart iteration for test purposes.
+            return false;
+        }
+        if let Some(n) = s.offloads_fail_after_n_files
+            && s.files_offloaded.len() >= n
+        {
+            // The pi stops responding part way through an offload, but only during
+            // the first restart iteration where we've reached n offloaded files.
+            let restart_num = s.restart_num;
+            let failed_on = *s
+                .offloads_failed_after_n_files_on_restart_iteration
+                .get_or_insert(restart_num);
+            if failed_on == restart_num {
+                return false;
+            }
+        }
+        s.camera_state.pi_is_powered_on() && s.tc2_agent_state.is_ready()
+    })
+}
+
 pub fn read_from_rpi(dst: &mut [u8]) -> Result<(), ()> {
     TEST_SIM_STATE.with(|state| {
         let state = state.borrow();

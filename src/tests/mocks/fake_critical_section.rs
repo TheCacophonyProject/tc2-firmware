@@ -26,7 +26,7 @@ where
 }
 
 use crate::frame_processing::FrameBuffer;
-use crate::re_exports::bsp::hal::sio::copy_last_frame;
+use crate::tests::mocks::world::with_world;
 use core::cell::{Ref, RefCell, RefMut, UnsafeCell};
 
 #[derive(Debug)]
@@ -67,7 +67,7 @@ impl Mutex<RefCell<Option<&'static mut FrameBuffer>>> {
         cs: CriticalSection<'cs>,
     ) -> RefMut<'cs, Option<&'static mut FrameBuffer>> {
         let mut fb = self.borrow(cs).borrow_mut();
-        copy_last_frame(&mut fb);
+        with_world(|world| world.copy_last_frame(&mut fb));
         fb
     }
 }

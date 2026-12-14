@@ -7,6 +7,7 @@ use crate::attiny_rtc_i2c::{
 use crate::formatted_time::FormattedNZTime;
 use crate::re_exports::bsp::pac::{I2C0, I2C1, RESETS};
 use crate::re_exports::log::{debug, error, info, warn};
+use crate::tests::mocks::world::with_world;
 use crate::tests::test_state::test_global_state::TEST_SIM_STATE;
 use byteorder::{BigEndian, ByteOrder};
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -90,6 +91,33 @@ impl<A, B> I2C<I2C1, (A, B)> {
     }
 
     pub fn write(&mut self, address: u8, payload: &[u8]) -> Result<(), I2cError> {
+        with_world(|world| world.i2c_write(address, payload))
+    }
+
+    pub fn write_read(
+        &mut self,
+        address: u8,
+        request: &[u8],
+        payload: &mut [u8],
+    ) -> Result<(), I2cError> {
+        with_world(|world| world.i2c_write_read(address, request, payload))
+    }
+
+    pub fn read(&mut self, _address: u8, _buffer: &mut [u8]) -> Result<(), I2cError> {
+        Ok(())
+    }
+
+    pub fn tx_fifo_used(&self) -> u32 {
+        0
+    }
+}
+
+/// The tests' simulated ATtiny and RTC on I2C1. Only used by
+/// [`crate::tests::mocks::world::SimulatedWorld`]; other worlds handle I2C1 themselves.
+pub(crate) mod simulated {
+    use super::*;
+
+    pub(crate) fn write(address: u8, payload: &[u8]) -> Result<(), I2cError> {
         // NOTE: In between writes we might want to advance the state of the external simulated devices.
 
         // We might actually want to write a state to some external device (rpi power on state)
@@ -199,8 +227,7 @@ impl<A, B> I2C<I2C1, (A, B)> {
         Ok(())
     }
 
-    pub fn write_read(
-        &mut self,
+    pub(crate) fn write_read(
         address: u8,
         request: &[u8],
         payload: &mut [u8],
@@ -341,12 +368,5 @@ impl<A, B> I2C<I2C1, (A, B)> {
             _ => panic!("Unsupported i2c peripheral 0x{:02x?}", address),
         }
         Ok(())
-    }
-    pub fn read(&mut self, _address: u8, _buffer: &mut [u8]) -> Result<(), I2cError> {
-        Ok(())
-    }
-
-    pub fn tx_fifo_used(&self) -> u32 {
-        0
     }
 }
